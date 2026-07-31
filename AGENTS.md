@@ -36,4 +36,6 @@ ESP8266 智能桌面时钟，仓库：https://github.com/Mars-Sea/esp8266-desk-d
 
 ## 调试验证
 - 串口 115200，日志前缀：`[boot] [wifi] [ntp] [wthr] [oil] [kimi]`
-- 当前资源占用约 RAM 53% / Flash 59%，新增功能注意余量
+- 免串口日志：浏览器访问 `http://<device-ip>/logs`（环形缓冲最近 32 条，页面每 3 秒自动刷新；`/logs.txt` 返回纯文本）
+- 新增日志统一用 `logf()`（同时写串口 + 环形缓冲），不要直接调 `Serial.print*`
+- 当前资源占用约 RAM 59% / Flash 59%，新增功能注意余量

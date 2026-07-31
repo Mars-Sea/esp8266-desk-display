@@ -18,6 +18,28 @@ WiFiManager wifiManager;
 ESP8266WebServer webServer(80);
 ESP8266HTTPUpdateServer httpUpdater;
 
+// ---- Remote log ring buffer (viewable at /logs) ----
+#define LOG_LINES 32
+#define LOG_LINE_LEN 112
+
+char logRing[LOG_LINES][LOG_LINE_LEN];
+int logHead = 0;   // next write slot
+int logCount = 0;  // valid entries
+
+void logf(const char *fmt, ...) {
+  char line[LOG_LINE_LEN];
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(line, sizeof(line), fmt, args);
+  va_end(args);
+  size_t len = strlen(line);
+  while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = 0;
+  Serial.println(line);
+  snprintf(logRing[logHead], LOG_LINE_LEN, "[%8lu] %s", millis() / 1000UL, line);
+  logHead = (logHead + 1) % LOG_LINES;
+  if (logCount < LOG_LINES) logCount++;
+}
+
 int brightness = BRIGHTNESS_DEFAULT;
 bool defaultWifiAttempt = false;
 bool wifiPortalStarted = false;
@@ -85,7 +107,7 @@ void writeFile(const char *path, const String &value) {
 
 void loadSettings() {
   if (!LittleFS.begin()) {
-    Serial.println("[fs] LittleFS mount failed");
+    logf("[fs] LittleFS mount failed");
     return;
   }
   String wifi = readFile(WIFI_SETTINGS_FILE, "");
@@ -129,7 +151,7 @@ void configModeCallback(WiFiManager *wm) {
 void startConfigPortal() {
   if (wifiPortalStarted) return;
   wifiPortalStarted = true;
-  Serial.println("[wifi] starting configuration portal...");
+  logf("[wifi] starting configuration portal...");
   wifiManager.autoConnect(WIFI_PORTAL_AP_NAME);
 }
 
@@ -145,11 +167,11 @@ void setupWiFi() {
     WiFi.begin(savedWifiSsid.c_str(), savedWifiPassword.c_str());
     defaultWifiAttempt = true;
     defaultWifiDeadlineMs = millis() + DEFAULT_WIFI_TIMEOUT_MS;
-    Serial.printf("[wifi] trying saved WiFi: %s\n", savedWifiSsid.c_str());
+    logf("[wifi] trying saved WiFi: %s\n", savedWifiSsid.c_str());
   } else if (strlen(DEFAULT_WIFI_SSID) > 0) {
     WiFi.mode(WIFI_STA);
     WiFi.begin(DEFAULT_WIFI_SSID, DEFAULT_WIFI_PASSWORD);
-    Serial.printf("[wifi] trying compiled WiFi: %s\n", DEFAULT_WIFI_SSID);
+    logf("[wifi] trying compiled WiFi: %s\n", DEFAULT_WIFI_SSID);
     tft.fillScreen(TFT_BLACK);
     tft.setTextDatum(TL_DATUM);
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
@@ -249,6 +271,9 @@ void handleRoot() {
   html += "<div class='section'><h2>固件升级</h2>";
   html += "<a class='btn btn-primary' href='/update' style='text-decoration:none'>OTA 升级页面</a>";
   html += "<p style='font-size:12px;color:#888'>选择 firmware.bin 上传，设备自动写入并重启。</p></div>";
+  html += "<div class='section'><h2>运行日志</h2>";
+  html += "<a class='btn btn-primary' href='/logs' style='text-decoration:none'>查看系统日志</a>";
+  html += "<p style='font-size:12px;color:#888'>免串口查看运行日志（最近 32 条），页面每 3 秒自动刷新。</p></div>";
   html += "<div class='section'>";
   html += "<form method='POST' action='/restart' onsubmit=\"return confirm('Restart?');\">";
   html += "<button class='btn btn-danger'>Restart</button></form>";
@@ -369,15 +394,50 @@ void handleUpdatePage() {
   webServer.send(200, "text/html", html);
 }
 
+void handleLogsTxt() {
+  String out;
+  out.reserve(logCount * 64);
+  int start = (logHead - logCount + LOG_LINES) % LOG_LINES;
+  for (int i = 0; i < logCount; i++) {
+    out += logRing[(start + i) % LOG_LINES];
+    out += '\n';
+  }
+  webServer.send(200, "text/plain; charset=utf-8", out);
+}
+
+void handleLogs() {
+  String html;
+  html.reserve(2048);
+  html += "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' "
+          "content='width=device-width,initial-scale=1'><title>Logs</title>";
+  html += "<style>body{background:#0d1117;color:#c9d1d9;font-family:ui-monospace,Menlo,monospace;"
+          "margin:0;padding:12px} h1{font-size:15px;color:#58a6ff;margin:0 0 8px;font-family:sans-serif} "
+          "h1 a{color:#58a6ff;font-size:12px;text-decoration:none;margin-left:10px} "
+          "#log{white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.6;"
+          "background:#010409;border:1px solid #30363d;border-radius:6px;padding:10px;"
+          "min-height:60vh;max-height:80vh;overflow-y:auto}</style></head><body>";
+  html += "<h1>\xe8\xbf\x90\xe8\xa1\x8c\xe6\x97\xa5\xe5\xbf\x97<a href='/'>&larr; \xe8\xbf\x94\xe5\x9b\x9e\xe7\xae\xa1\xe7\x90\x86\xe9\xa1\xb5</a></h1>";
+  html += "<div id='log'>loading...</div>";
+  html += "<script>var el=document.getElementById('log');"
+          "function load(){fetch('/logs.txt').then(function(r){return r.text()}).then(function(t){"
+          "var bottom=(el.scrollHeight-el.scrollTop-el.clientHeight)<40;"
+          "el.textContent=t;"
+          "if(bottom)el.scrollTop=el.scrollHeight;}).catch(function(){});}"
+          "load();setInterval(load,3000);</script></body></html>";
+  webServer.send(200, "text/html", html);
+}
+
 void setupWebServer() {
   webServer.on("/", handleRoot);
   webServer.on("/settings", HTTP_POST, handleSettings);
   webServer.on("/restart", HTTP_POST, handleRestart);
   webServer.on("/reset-wifi", HTTP_POST, handleResetWifi);
   webServer.on("/update", HTTP_GET, handleUpdatePage);
+  webServer.on("/logs", HTTP_GET, handleLogs);
+  webServer.on("/logs.txt", HTTP_GET, handleLogsTxt);
   httpUpdater.setup(&webServer);
   webServer.begin();
-  Serial.printf("[web] http://%s/\n", WiFi.localIP().toString().c_str());
+  logf("[web] http://%s/\n", WiFi.localIP().toString().c_str());
 }
 
 // ---- NTP ----
@@ -385,7 +445,7 @@ unsigned long lastNtpMs = 0;
 
 void setupNTP() {
   configTime(8 * 3600, 0, "pool.ntp.org", "time.nist.gov");
-  Serial.println("[ntp] start sync");
+  logf("[ntp] start sync");
 }
 
 bool ntpDone() {
@@ -470,11 +530,11 @@ void fetchWeather() {
   weatherFetching = true;
   weather.lastAttemptMs = millis();
 
-  Serial.printf("[wthr] fetching %s...\n", weatherCity.c_str());
+  logf("[wthr] fetching %s...\n", weatherCity.c_str());
   JsonDocument geo;
   String geoUrl = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=" + urlEncode(weatherCity);
   if (!httpsGetJson(geoUrl, geo) || !geo["results"][0]["latitude"].is<float>()) {
-    Serial.println("[wthr] geocoding failed");
+    logf("[wthr] geocoding failed");
     weatherFetching = false;
     return;
   }
@@ -505,23 +565,23 @@ void fetchWeather() {
         fDays[i].tmin = (int)round(fMin[i + 1].as<float>());
       }
       forecastValid = true;
-      Serial.printf("[wthr] forecast: %s %d~%d, %s %d~%d, %s %d~%d\n",
+      logf("[wthr] forecast: %s %d~%d, %s %d~%d, %s %d~%d\n",
                     fDays[0].date.c_str(), fDays[0].tmin, fDays[0].tmax,
                     fDays[1].date.c_str(), fDays[1].tmin, fDays[1].tmax,
                     fDays[2].date.c_str(), fDays[2].tmin, fDays[2].tmax);
     }
-    Serial.printf("[wthr] %dC code:%s hum:%d wind:%d\n", weather.temp, weather.condition.c_str(), weather.humidity, weather.windSpeed);
+    logf("[wthr] %dC code:%s hum:%d wind:%d\n", weather.temp, weather.condition.c_str(), weather.humidity, weather.windSpeed);
   } else {
-    Serial.println("[wthr] forecast failed");
+    logf("[wthr] forecast failed");
   }
   JsonDocument aq;
   String aqUrl = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + String(weatherLat, 4) +
                  "&longitude=" + String(weatherLon, 4) + "&current=us_aqi&timezone=auto";
   if (httpsGetJson(aqUrl, aq)) {
     weather.aqi = aq["current"]["us_aqi"] | -1;
-    Serial.printf("[wthr] aqi:%d\n", weather.aqi);
+    logf("[wthr] aqi:%d\n", weather.aqi);
   } else {
-    Serial.println("[wthr] aqi fetch failed");
+    logf("[wthr] aqi fetch failed");
   }
   weatherFetching = false;
 }
@@ -578,20 +638,20 @@ void fetchOil() {
   if (path.startsWith("/")) path.remove(0, 1);
   if (path.endsWith(".shtml")) path.remove(path.length() - 6);
   String url = "http://www.qiyoujiage.com/" + path + ".shtml";
-  Serial.printf("[oil] fetching %s...\n", url.c_str());
+  logf("[oil] fetching %s...\n", url.c_str());
 
   WiFiClient client;
   HTTPClient http;
   http.setTimeout(4000);
   if (!http.begin(client, url)) {
-    Serial.println("[oil] begin failed");
+    logf("[oil] begin failed");
     oilFetching = false;
     return;
   }
   http.addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
   int code = http.GET();
   if (code != HTTP_CODE_OK) {
-    Serial.printf("[oil] http failed: %d\n", code);
+    logf("[oil] http failed: %d\n", code);
     http.end();
     oilFetching = false;
     return;
@@ -617,11 +677,11 @@ void fetchOil() {
     }
   }
   http.end();
-  Serial.printf("[oil] response: %d bytes\n", html.length());
+  logf("[oil] response: %d bytes\n", html.length());
 
   String values[4];
   if (!extractOilValues(html, values)) {
-    Serial.println("[oil] parse failed");
+    logf("[oil] parse failed");
     oilFetching = false;
     return;
   }
@@ -632,7 +692,7 @@ void fetchOil() {
   oil.nextUpdate = oilTextAfter(html, "下次油价");
   oil.valid = true;
   oil.lastFetchMs = oil.lastAttemptMs;
-  Serial.printf("[oil] 92:%s 95:%s 98:%s diesel:%s\n", oil.p92.c_str(), oil.p95.c_str(), oil.p98.c_str(), oil.diesel.c_str());
+  logf("[oil] 92:%s 95:%s 98:%s diesel:%s\n", oil.p92.c_str(), oil.p95.c_str(), oil.p98.c_str(), oil.diesel.c_str());
   oilFetching = false;
 }
 
@@ -674,25 +734,25 @@ void fetchKimi() {
   if (kimiFetching) return;
   kimi.lastAttemptMs = millis();
   if (!kimiToken.length()) {
-    Serial.println("[kimi] no token, set it in web settings");
+    logf("[kimi] no token, set it in web settings");
     return;
   }
   kimiFetching = true;
-  Serial.println("[kimi] fetching usage...");
+  logf("[kimi] fetching usage...");
 
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
   http.setTimeout(3000);
   if (!http.begin(client, "https://api.kimi.com/coding/v1/usages")) {
-    Serial.println("[kimi] begin failed");
+    logf("[kimi] begin failed");
     kimiFetching = false;
     return;
   }
   http.addHeader("Authorization", "Bearer " + kimiToken);
   int code = http.GET();
   if (code != HTTP_CODE_OK) {
-    Serial.printf("[kimi] http failed: %d\n", code);
+    logf("[kimi] http failed: %d\n", code);
     http.end();
     kimiFetching = false;
     return;
@@ -703,7 +763,7 @@ void fetchKimi() {
 
   JsonDocument doc;
   if (deserializeJson(doc, body) != DeserializationError::Ok) {
-    Serial.println("[kimi] parse failed");
+    logf("[kimi] parse failed");
     kimiFetching = false;
     return;
   }
@@ -718,13 +778,13 @@ void fetchKimi() {
   kimi.level = doc["user"]["membership"]["level"].as<String>();
   if (kimi.level.startsWith("LEVEL_")) kimi.level.remove(0, 6);
   if (kimi.limit5 <= 0 || kimi.limitW <= 0) {
-    Serial.println("[kimi] empty limits");
+    logf("[kimi] empty limits");
     kimiFetching = false;
     return;
   }
   kimi.valid = true;
   kimi.lastFetchMs = kimi.lastAttemptMs;
-  Serial.printf("[kimi] 5h:%d/%d week:%d/%d level:%s\n", kimi.rem5, kimi.limit5, kimi.remW, kimi.limitW, kimi.level.c_str());
+  logf("[kimi] 5h:%d/%d week:%d/%d level:%s\n", kimi.rem5, kimi.limit5, kimi.remW, kimi.limitW, kimi.level.c_str());
   kimiFetching = false;
 }
 
@@ -893,7 +953,7 @@ void drawClockScreen() {
     tft.setTextDatum(TR_DATUM);
     tft.drawString(WiFi.localIP().toString(), 230, 5, 1);
     clockDrawn = true;
-    Serial.println("[clock] initialized");
+    logf("[clock] initialized");
   }
 
   int h = ti->tm_hour, m = ti->tm_min, s = ti->tm_sec;
@@ -1230,7 +1290,7 @@ void drawInfoScreen() {
 void setup() {
   Serial.begin(115200);
   Serial.println();
-  Serial.println("[boot] " FW_VERSION);
+  logf("[boot] " FW_VERSION);
 
   loadSettings();
 
@@ -1246,7 +1306,7 @@ void setup() {
   tft.drawString("Booting...", 8, 100, 2);
   tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
   tft.drawString("v" FW_VERSION, 8, 125, 2);
-  Serial.println("[boot] setupWiFi");
+  logf("[boot] setupWiFi");
 
   setupWiFi();
 }
@@ -1255,7 +1315,7 @@ void loop() {
   if (defaultWifiAttempt && !wifiPortalStarted && WiFi.status() != WL_CONNECTED &&
       (long)(millis() - defaultWifiDeadlineMs) >= 0) {
     defaultWifiAttempt = false;
-    Serial.println("[wifi] compiled WiFi failed, opening setup portal");
+    logf("[wifi] compiled WiFi failed, opening setup portal");
     startConfigPortal();
   }
 
@@ -1270,7 +1330,7 @@ void loop() {
       drawInfoScreen();
       setupNTP();
       lastNtpMs = millis();
-      Serial.println("[boot] WiFi connected -> info screen");
+      logf("[boot] WiFi connected -> info screen");
     }
   }
   if (webServerStarted) webServer.handleClient();
@@ -1286,7 +1346,7 @@ void loop() {
     lastNtpMs = now;
     if (ntpDone()) {
       ntpSynced = true;
-      Serial.println("[ntp] synced");
+      logf("[ntp] synced");
       st = ST_CLOCK;
       resetClockRender();
       drawClockScreen();
