@@ -1,0 +1,12 @@
+{
+  "name": "My ESP8266 Firmware",
+  "version": "0.1.0",
+  "builds": [
+    {
+      "chipFamily": "ESP8266",
+      "parts": [
+        { "path": "firmware.bin", "offset": 0 }
+      ]
+    }
+  ]
+}

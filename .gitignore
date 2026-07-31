@@ -1,0 +1,8 @@
+# PlatformIO build output
+.pio/
+
+# Local credentials - never commit
+include/config.local.h
+
+# Built firmware binary (contains compiled-in local credentials)
+web-flash/firmware.bin

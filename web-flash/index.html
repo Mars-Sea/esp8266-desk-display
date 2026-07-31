@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>固件烧录 - My ESP8266</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #181b22;
+      --ink: #e8eaf0;
+      --muted: #8b93a7;
+      --accent: #4ea1ff;
+      --accent-ink: #11181f;
+      --line: #262a33;
+      --warn: #ffb454;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 48px 24px; }
+    h1 { font-size: 28px; margin: 0 0 8px; }
+    h2 { font-size: 18px; margin: 32px 0 12px; color: var(--muted); font-weight: 600; }
+    .lede { color: var(--muted); margin: 0 0 32px; font-size: 15px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 28px;
+      margin-bottom: 24px;
+    }
+    .panel {
+      display: flex;
+      gap: 28px;
+      align-items: flex-start;
+      flex-wrap: wrap;
+    }
+    .panel-left { flex: 1; min-width: 280px; }
+    .panel-right {
+      width: 260px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .glyph {
+      font-size: 40px;
+      text-align: center;
+      margin-bottom: 8px;
+    }
+    .panel-right .title { font-weight: 600; text-align: center; }
+    .panel-right .sub { font-size: 12px; color: var(--muted); text-align: center; margin-top: 6px; }
+    ol { padding-left: 20px; margin: 12px 0; }
+    ol li { margin-bottom: 10px; font-size: 14px; }
+    code {
+      background: #000;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-family: "SF Mono", Menlo, Consolas, monospace;
+      font-size: 13px;
+      color: var(--warn);
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 14px 24px;
+      border-radius: 10px;
+      border: none;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      font-family: inherit;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+    .btn-primary:hover { filter: brightness(1.1); }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .cta-row { margin-top: 20px; }
+    .note { font-size: 13px; color: var(--muted); margin-top: 12px; }
+    details {
+      margin-top: 16px;
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+    }
+    summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 14px;
+      user-select: none;
+    }
+    details[open] summary { margin-bottom: 12px; }
+    .faq-item { margin-bottom: 16px; }
+    .faq-item h4 { margin: 0 0 6px; font-size: 14px; }
+    .faq-item p, .faq-item ul { margin: 0; font-size: 13px; color: var(--muted); }
+    .faq-item ul { padding-left: 18px; }
+    .faq-item li { margin-bottom: 4px; }
+    .status {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      background: #000;
+      border: 1px solid var(--line);
+      min-height: 20px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: "SF Mono", Menlo, Consolas, monospace;
+    }
+    .input-row { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+    .input {
+      flex: 1;
+      min-width: 180px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 15px;
+      font-family: inherit;
+    }
+    .input:focus { outline: none; border-color: var(--accent); }
+    esp-web-install-button { display: block; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>网页烧录固件</h1>
+    <p class="lede">用 USB 数据线把板子插到电脑，点一下按钮就把固件刷进去 —— 基于 Web Serial，全程在浏览器里完成，不装任何工具。</p>
+
+    <div class="card">
+      <div class="panel">
+        <div class="panel-left">
+          <h2>四步搞定</h2>
+          <ol>
+            <li>用 USB <b>数据线</b>（不是纯充电线）把板子连到电脑</li>
+            <li>点右侧「连接设备并烧录」，在弹窗里选串口（一般是 <code>CH340</code>）</li>
+            <li>等待烧录完成，设备自动重启</li>
+            <li>首次开机会开热点 <code>MyClock-Setup</code>，手机连上后打开 <code>192.168.4.1</code> 配 WiFi</li>
+          </ol>
+
+          <div class="cta-row">
+            <esp-web-install-button manifest="manifest.json">
+              <button slot="activate" class="btn btn-primary">⚡ 连接设备并烧录</button>
+              <div slot="unsupported" class="note">当前浏览器不支持 Web Serial，请用桌面版 <b>Chrome</b> 或 <b>Edge</b> 打开本页。</div>
+              <div slot="not-allowed" class="note">需要通过 <code>https://</code> 或 <code>http://localhost</code> 访问本页才能刷机。</div>
+            </esp-web-install-button>
+            <p class="note" id="hint">提示：烧录前请先编译固件（<code>pio run</code>），本页会自动用最新的 <code>firmware.bin</code>。</p>
+          </div>
+
+          <details>
+            <summary>刷不进去 / 弹窗里找不到设备？点开排查 →</summary>
+            <div class="faq-item">
+              <h4>第 1 步：换一根 USB 线（一半的问题都出在这）</h4>
+              <p>很多 USB 线是<b>纯充电线</b>，只供电不传数据 —— 插上板子灯会亮，但电脑识别不到。换一根确定能传数据的线再试。</p>
+            </div>
+            <div class="faq-item">
+              <h4>Windows 用户</h4>
+              <ul>
+                <li>打开设备管理器，「端口 (COM 和 LPT)」里应有 <code>USB-SERIAL CH340 (COMx)</code>。没有 → 换线/换 USB 口，直插电脑不要经 hub。</li>
+                <li>有 CH340 但带黄色感叹号（代码 10）→ 装 <a href="https://www.wch.cn/downloads/CH341SER_EXE.html" target="_blank" rel="noopener">CH341SER 3.5 旧版驱动</a>。</li>
+                <li>设备正常但弹窗空 → 用官方 Chrome / Edge（360、QQ 等阉割了 Web Serial），关闭 Arduino IDE 等占用串口的程序。</li>
+              </ul>
+            </div>
+            <div class="faq-item">
+              <h4>Mac 用户</h4>
+              <ul>
+                <li><b>不需要装驱动</b>，macOS 自带 CH340 驱动，装第三方驱动反而容易出问题。</li>
+                <li>终端运行 <code>ls /dev/cu.*</code>，插拔对比，应出现 <code>cu.usbserial-xxx</code> 或 <code>cu.wchusbserial-xxx</code>。</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+
+        <div class="panel-right">
+          <div class="glyph">⚡</div>
+          <div class="title">My ESP8266 Firmware</div>
+          <div class="sub">v0.3.0 · ESP8266</div>
+          <div class="sub" id="fwsize" style="margin-top:10px">直接从本页刷入<br>约 30 秒完成</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0">方式二：WiFi 无线更新（OTA）</h2>
+      <p class="note" style="margin-top:0">设备已经烧录过 v0.3.0+ 固件后，以后升级不用再插线。输入设备 IP（在设备屏幕顶部或路由器里查看），点按钮即可把本页的 firmware.bin 推送给设备。</p>
+      <div class="input-row">
+        <input class="input" id="ota-ip" placeholder="设备 IP，例如 192.168.30.232" inputmode="decimal">
+        <button class="btn btn-primary" id="ota-btn">📡 通过 WiFi 更新固件</button>
+      </div>
+      <div class="status" id="ota-status">待机。IP 会记住，下次打开本页不用重输。</div>
+    </div>
+
+    <p class="note">仅支持桌面版 Chrome / Edge。Safari、Firefox 及大部分国产浏览器不支持 Web Serial API。</p>
+  </div>
+
+  <script>
+    // Show firmware.bin size on the page if present, so user knows it's built.
+    fetch("firmware.bin", { method: "HEAD" })
+      .then(r => {
+        if (!r.ok) {
+          document.getElementById("hint").innerHTML =
+            '⚠️ 还没有 <code>firmware.bin</code>。请先在项目根目录运行 <code>pio run</code> 编译固件，再刷新本页。';
+          return;
+        }
+        const len = parseInt(r.headers.get("Content-Length") || "0", 10);
+        if (len > 0) {
+          const kb = (len / 1024).toFixed(1);
+          document.getElementById("fwsize").innerHTML =
+            `固件大小: ${kb} KB<br>Flash 占用: ${(len / 1044464 * 100).toFixed(1)}%`;
+        }
+      })
+      .catch(() => {});
+
+    // OTA: push firmware.bin to the device over WiFi (no cable needed).
+    const otaIp = document.getElementById("ota-ip");
+    const otaBtn = document.getElementById("ota-btn");
+    const otaStatus = document.getElementById("ota-status");
+    otaIp.value = localStorage.getItem("ota-ip") || "";
+
+    otaBtn.addEventListener("click", async () => {
+      const ip = otaIp.value.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+      if (!ip) { otaStatus.textContent = "请先输入设备 IP"; return; }
+      localStorage.setItem("ota-ip", ip);
+      otaBtn.disabled = true;
+      try {
+        otaStatus.textContent = "1/3 读取本地固件 firmware.bin ...";
+        const fw = await fetch("firmware.bin", { cache: "no-store" });
+        if (!fw.ok) throw new Error("firmware.bin 不存在，请先 pio run 编译");
+        const blob = await fw.blob();
+
+        otaStatus.textContent = "2/3 正在上传到设备（约 30 秒，请勿断电）...";
+        const fd = new FormData();
+        fd.append("update", blob, "firmware.bin");
+        await fetch("http://" + ip + "/update", { method: "POST", body: fd, mode: "no-cors" });
+
+        otaStatus.textContent = "3/3 上传完成，等待设备重启...";
+        await new Promise(r => setTimeout(r, 8000));
+        for (let i = 0; i < 30; i++) {
+          try {
+            await fetch("http://" + ip + "/", { mode: "no-cors", cache: "no-store" });
+            otaStatus.textContent = "✅ 更新完成，设备已重启并在线。\n打开 http://" + ip + "/ 确认版本号是否已更新。";
+            return;
+          } catch (e) { /* still rebooting */ }
+          await new Promise(r => setTimeout(r, 3000));
+        }
+        otaStatus.textContent = "⚠️ 已上传，但 90 秒内未检测到设备上线，请手动检查设备状态。";
+      } catch (e) {
+        otaStatus.textContent = "❌ 失败：" + e.message + "\n确认设备 IP 正确、与电脑在同一网络，并且设备运行的是 v0.3.0+ 固件。";
+      } finally {
+        otaBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
